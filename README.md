@@ -13,6 +13,7 @@ Connect all islands with bridges. Each island's number indicates how many bridge
 ## Features
 
 - **Multiple grid sizes** — 7×7, 9×9, 11×11
+- **Hexagonal board** (option) — bridges along three axes, up to six per island
 - **Hint** — two taps, working on a bridge between two islands rather than a cell; a pair with too many bridges is fixed first
 - **Three difficulty levels** — Easy, Medium, Hard: more islands and harder
   deductions at each level; every puzzle has exactly one solution and never

@@ -8,6 +8,7 @@ local function lrequire_common(name)
 end
 
 local grid_utils = lrequire_common("grid_utils")
+local Topology   = lrequire_common("grid_topology")
 local emptyGrid  = grid_utils.emptyGrid
 
 local DEFAULT_N          = 7
@@ -33,6 +34,21 @@ local LEVELS = {
                                   t2 = { 1, HUGE }, t3 = { 0, 0 } } end,
     hard   = function(n) return { islands = 0.30, loops = 0.30, doubles = 0.12,
                                   t2 = { 0, HUGE }, t3 = { 2, HUGE } } end,
+}
+
+-- On hexagons each island sees along six directions, so far fewer random
+-- networks have a single answer that logic finds (measured 2026-11-30 on
+-- 11x11: 3-4% with the square levels' loops). No extra loops there, and
+-- the share of double bridges sets the level: many doubles make the numbers
+-- give the network away (Easy), fewer leave Medium's and Hard's steps.
+-- Same tier ranges as on squares.
+local HEX_LEVELS = {
+    easy   = function() return { islands = 0.15, loops = 0, doubles = 0.60,
+                                 t2 = { 0, 0 }, t3 = { 0, 0 } } end,
+    medium = function() return { islands = 0.15, loops = 0, doubles = 0.30,
+                                 t2 = { 1, HUGE }, t3 = { 0, 0 } } end,
+    hard   = function() return { islands = 0.20, loops = 0, doubles = 0.30,
+                                 t2 = { 0, HUGE }, t3 = { 2, HUGE } } end,
 }
 
 -- ---------------------------------------------------------------------------
@@ -105,7 +121,10 @@ end
 -- crosses.
 -- ---------------------------------------------------------------------------
 
-local function buildEdges(islands, n)
+local hexEdges   -- below: the same on a board of hexagons
+
+local function buildEdges(islands, n, topo)
+    if topo then return hexEdges(islands, topo) end
     local at = {}
     for i, isl in ipairs(islands) do at[(isl.r - 1) * n + isl.c] = i end
     local edges = {}
@@ -137,6 +156,62 @@ local function buildEdges(islands, n)
             end
         end
     end
+    return edges, cross
+end
+
+-- ---------------------------------------------------------------------------
+-- The same on a board of hexagons (grid_topology "hex", offset rows):
+-- bridges run along the three axes, so each island looks along six
+-- directions. A bridge passes through the cells between its islands, and
+-- two bridges along different axes cross exactly where they share such a
+-- cell (on squares that is bridgesCross's test too). Each edge keeps its
+-- `cells` for the construction.
+-- ---------------------------------------------------------------------------
+
+hexEdges = function(islands, topo)
+    local at = {}
+    for i, isl in ipairs(islands) do at[topo:index(isl.r, isl.c)] = i end
+    local edges = {}
+    for i, isl in ipairs(islands) do
+        -- E, SE, SW: the other three directions are their opposites.
+        for d = 1, 3 do
+            local cells = {}
+            local r, c = topo:step(isl.r, isl.c, d)
+            while r do
+                local j = at[topo:index(r, c)]
+                if j then
+                    edges[#edges + 1] = { i1 = math.min(i, j), i2 = math.max(i, j), cells = cells }
+                    break
+                end
+                cells[#cells + 1] = topo:index(r, c)
+                r, c = topo:step(r, c, d)
+            end
+        end
+    end
+    local on = {}
+    for k, e in ipairs(edges) do
+        for _, cell in ipairs(e.cells) do
+            on[cell] = on[cell] or {}
+            on[cell][#on[cell] + 1] = k
+        end
+    end
+    local cross, seen = {}, {}
+    for k = 1, #edges do cross[k] = {} end
+    for _, list in pairs(on) do
+        for a = 1, #list do
+            for b = a + 1, #list do
+                local k1, k2 = list[a], list[b]
+                local key = math.min(k1, k2) * 100000 + math.max(k1, k2)
+                if not seen[key] then
+                    seen[key] = true
+                    cross[k1][#cross[k1] + 1] = k2
+                    cross[k2][#cross[k2] + 1] = k1
+                end
+            end
+        end
+    end
+    -- pairs() order must not leak into the result: sort each list.
+    for k = 1, #edges do table.sort(cross[k]) end
     return edges, cross
 end
 
@@ -512,6 +587,96 @@ local function construct(n, level)
     return islands, sol, edges, cross
 end
 
+-- The same construction on hexagons: six directions, the topology's own
+-- neighbours for "not next to an island", the edges' cells for the loops.
+local function constructHex(n, level, topo)
+    local target = math.max(4, math.floor(n * n * level.islands + 0.5))
+    local cell = {}
+    local islands, sol = {}, {}
+    local function nearIsland(r, c)
+        for _, nb in ipairs(topo:neighbours(r, c)) do
+            if type(cell[topo:index(nb.r, nb.c)]) == "number" then return true end
+        end
+        return false
+    end
+    local function addIsland(r, c)
+        islands[#islands + 1] = { r = r, c = c, value = 0, connections = 0 }
+        cell[topo:index(r, c)] = #islands
+        return #islands
+    end
+    local function addBridge(i, j, count, path)
+        for _, k in ipairs(path) do cell[k] = "b" end
+        sol[#sol + 1] = { i1 = math.min(i, j), i2 = math.max(i, j), count = count }
+        islands[i].value = islands[i].value + count
+        islands[j].value = islands[j].value + count
+    end
+    local function bridgeCount()
+        return math.random() < level.doubles and 2 or 1
+    end
+
+    addIsland(math.random(n), math.random(n))
+    local active = { 1 }
+    local maxlen = math.max(2, math.floor(n / 2))
+    while #islands < target and #active > 0 do
+        local ai = math.random(#active)
+        local i = active[ai]
+        local a = islands[i]
+        local opts = {}
+        for d = 1, 6 do
+            local path = {}
+            local r, c = a.r, a.c
+            for len = 1, maxlen do
+                r, c = topo:step(r, c, d)
+                if not r or cell[topo:index(r, c)] ~= nil then break end
+                if len >= 2 and not nearIsland(r, c) then
+                    local p = {}
+                    for k = 1, #path do p[k] = path[k] end
+                    opts[#opts + 1] = { r, c, p }
+                end
+                path[#path + 1] = topo:index(r, c)
+            end
+        end
+        if #opts == 0 then
+            table.remove(active, ai)
+        else
+            local o = opts[math.random(#opts)]
+            local j = addIsland(o[1], o[2])
+            addBridge(i, j, bridgeCount(), o[3])
+            active[#active + 1] = j
+        end
+    end
+    if #islands < 4 then return nil end
+
+    local edges, cross = hexEdges(islands, topo)
+    local joined = {}
+    for _, b in ipairs(sol) do joined[b.i1 * 1000 + b.i2] = true end
+    local open = {}
+    for _, e in ipairs(edges) do
+        if not joined[e.i1 * 1000 + e.i2] then open[#open + 1] = e end
+    end
+    grid_utils.shuffle(open)
+    local loops = math.floor(#islands * level.loops + 0.5)
+    for _, e in ipairs(open) do
+        if loops <= 0 then break end
+        local clear = true
+        for _, k in ipairs(e.cells) do
+            if cell[k] ~= nil then clear = false; break end
+        end
+        if clear then
+            addBridge(e.i1, e.i2, bridgeCount(), e.cells)
+            loops = loops - 1
+        end
+    end
+    return islands, sol, edges, cross
+end
+
+-- The board's topology: nil on squares (the original code paths), a hex
+-- grid_topology otherwise.
+local function topologyFor(grid, n)
+    if grid ~= "hex" then return nil end
+    return Topology.new{ kind = "hex", rows = n, cols = n }
+end
+
 -- ---------------------------------------------------------------------------
 -- BridgesBoard
 -- ---------------------------------------------------------------------------
@@ -522,8 +687,11 @@ BridgesBoard.__index = BridgesBoard
 function BridgesBoard:new(opts)
     opts = opts or {}
     local n = opts.n or DEFAULT_N
+    local grid = opts.grid == "hex" and "hex" or "square"
     return setmetatable({
         n               = n,
+        grid            = grid,
+        topo            = topologyFor(grid, n),
         difficulty      = opts.difficulty or DEFAULT_DIFFICULTY,
         islands         = {},   -- {r, c, value, connections}
         bridges         = {},   -- {i1, i2, count}: every pair a bridge can join
@@ -536,7 +704,7 @@ end
 -- chooses where bridges go (before 1.5.0 only the solution's pairs could
 -- be tapped, which gave the answer away). Keeps the counts already placed.
 function BridgesBoard:_buildSlots(placed)
-    local edges, cross = buildEdges(self.islands, self.n)
+    local edges, cross = buildEdges(self.islands, self.n, self.topo)
     local have = {}
     for _, b in ipairs(placed or {}) do
         have[math.min(b.i1, b.i2) * 1000 + math.max(b.i1, b.i2)] = b.count or 0
@@ -549,6 +717,7 @@ function BridgesBoard:_buildSlots(placed)
 end
 
 BridgesBoard.LEVELS = LEVELS
+BridgesBoard.HEX_LEVELS = HEX_LEVELS
 BridgesBoard.ATTEMPTS = 200
 
 -- Whole candidates are generated and graded: a random construction, then
@@ -563,14 +732,20 @@ function BridgesBoard:generate(difficulty, on_progress)
     self.selected   = nil
     self.legacy_cross = nil
     local n = self.n
-    local level = (LEVELS[self.difficulty] or LEVELS.easy)(n)
+    local levels = self.topo and HEX_LEVELS or LEVELS
+    local level = (levels[self.difficulty] or levels.easy)(n)
     local attempts = BridgesBoard.ATTEMPTS
 
     -- Fallback if the budget runs out (rare, see the specs): the solvable
     -- candidate whose tier-2/3 counts came closest to the ranges.
     local best, best_dist
     for attempt = 1, attempts * 5 do
-        local islands, sol, edges, cross = construct(n, level)
+        local islands, sol, edges, cross
+        if self.topo then
+            islands, sol, edges, cross = constructHex(n, level, self.topo)
+        else
+            islands, sol, edges, cross = construct(n, level)
+        end
         if islands then
             local solved, t2, lo, t3 = logicSolve(islands, edges, cross, 3)
             if solved then
@@ -768,6 +943,7 @@ function BridgesBoard:serialize()
     end
     return {
         n                = self.n,
+        grid             = self.grid ~= "square" and self.grid or nil,
         difficulty       = self.difficulty,
         islands          = isl_out,
         bridges          = br_out,
@@ -783,6 +959,8 @@ function BridgesBoard:load(data)
         return false
     end
     self.n                = data.n or DEFAULT_N
+    self.grid             = data.grid == "hex" and "hex" or "square"
+    self.topo             = topologyFor(self.grid, self.n)
     self.difficulty       = data.difficulty or DEFAULT_DIFFICULTY
     self.islands          = data.islands or {}
     self.solution_bridges = data.solution_bridges or {}
@@ -814,5 +992,7 @@ BridgesBoard._logicSolve     = logicSolve      -- for the specs
 BridgesBoard._countSolutions = countSolutions
 BridgesBoard._buildEdges     = buildEdges
 BridgesBoard._construct      = construct
+BridgesBoard._constructHex   = constructHex
+BridgesBoard.GRIDS           = { "square", "hex" }
 
 return BridgesBoard

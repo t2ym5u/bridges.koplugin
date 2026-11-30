@@ -196,4 +196,96 @@ function BridgesBoardWidget:paintTo(bb, x, y)
     end
 end
 
+-- ---------------------------------------------------------------------------
+-- BridgesHexWidget -- the same game on a board of hexagons: islands at cell
+-- centres, bridges along the three axes (straight lines between centres),
+-- a faint dot at every empty cell centre.
+-- ---------------------------------------------------------------------------
+
+local HexGrid       = require("hex_grid")
+local HexWidgetBase = require("hex_widget_base")
+
+local BridgesHexWidget = HexWidgetBase:extend{
+    board       = nil,
+    onTapAction = nil,
+}
+
+function BridgesHexWidget:init()
+    self.rows, self.cols = self.board.n, self.board.n
+    HexWidgetBase.init(self)
+    local s = self.layout.s
+    self.island_r = math.max(4, math.floor(s * 0.66))
+    self.line_w   = math.max(2, math.floor(s * 0.10))
+    local Screen = require("device").screen
+    local scale = Screen:scaleBySize(1000) / 1000
+    local fsize = math.max(6, math.floor(self.island_r * 1.4 / scale))
+    while fsize > 6 do
+        local m = RenderText:sizeUtf8Text(0, math.huge, Font:getFace("cfont", fsize), "8", true, false)
+        if m.x <= self.island_r * 1.3 and (m.y_top + m.y_bottom) <= self.island_r * 1.1 then break end
+        fsize = fsize - 1
+    end
+    self.num_face = Font:getFace("cfont", fsize)
+end
+
+function BridgesHexWidget:onCellTap(r, c)
+    if self.onTapAction then self.onTapAction(r, c) end
+end
+
+function BridgesHexWidget:refresh()
+    HexWidgetBase.refresh(self)
+end
+
+function BridgesHexWidget:paintTo(bb, x, y)
+    self:beginPaint(bb, x, y, C_BG)
+    local board, n = self.board, self.board.n
+    local ir, lw = self.island_r, self.line_w
+    local dot = math.max(1, math.floor(self.layout.s * 0.08))
+    for r = 1, n do
+        for c = 1, n do
+            local cx, cy = self:cellCenter(r, c)
+            bb:paintRect(x + math.floor(cx) - dot, y + math.floor(cy) - dot, 2 * dot, 2 * dot, C_GRID)
+        end
+    end
+    for _, b in ipairs(board.bridges) do
+        if b.count > 0 then
+            local a, z = board.islands[b.i1], board.islands[b.i2]
+            local ax, ay = self:cellCenter(a.r, a.c)
+            local zx, zy = self:cellCenter(z.r, z.c)
+            local dx, dy = zx - ax, zy - ay
+            local len = math.sqrt(dx * dx + dy * dy)
+            local ux, uy = dx / len, dy / len
+            -- From island edge to island edge.
+            local x1, y1 = x + ax + ux * ir, y + ay + uy * ir
+            local x2, y2 = x + zx - ux * ir, y + zy - uy * ir
+            if b.count == 1 then
+                HexGrid.paintSegment(bb, x1, y1, x2, y2, lw, C_BRIDGE)
+            else
+                local gap = math.max(2, lw * 1.5)
+                local px, py = -uy * gap, ux * gap
+                HexGrid.paintSegment(bb, x1 + px, y1 + py, x2 + px, y2 + py, lw, C_BRIDGE)
+                HexGrid.paintSegment(bb, x1 - px, y1 - py, x2 - px, y2 - py, lw, C_BRIDGE)
+            end
+        end
+    end
+    for i, isl in ipairs(board.islands) do
+        local cx, cy = self:cellCenter(isl.r, isl.c)
+        cx, cy = math.floor(x + cx + 0.5), math.floor(y + cy + 0.5)
+        bb:paintCircle(cx, cy, ir, board.selected == i and C_ISLAND_SEL or C_ISLAND)
+        local label = tostring(isl.value)
+        local m = RenderText:sizeUtf8Text(0, math.huge, self.num_face, label, true, false)
+        RenderText:renderUtf8Text(bb, cx - math.floor(m.x / 2), cy + math.floor((m.y_top - m.y_bottom) / 2),
+            self.num_face, label, true, false, C_ISLAND_NUM)
+    end
+end
+
+-- The widget for a board: hexagons or squares.
+function BridgesBoardWidget.forBoard(board, opts)
+    opts.board = board
+    if board.grid == "hex" then
+        opts.max_width, opts.max_height = opts.max_size, opts.max_size
+        return BridgesHexWidget:new(opts)
+    end
+    return BridgesBoardWidget:new(opts)
+end
+
 return BridgesBoardWidget

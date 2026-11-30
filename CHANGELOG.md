@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.6.0] - 2026-11-30
+
+### Added
+- Board menu: hexagons. Bridges run along the grid's three axes (an island
+  sees up to six others) and two bridges cross where they share a cell.
+  Its own level settings (fewer networks have one answer there): every
+  level keeps its tier range, a single answer and no trial and error.
+  Square boards are dealt exactly as before.
+- Daily Challenge: the board of the day is the same for everyone, one of
+  the menu's boards after the other from day to day (size and difficulty
+  stay yours); on a day that falls on the classic board, the grid is the
+  one it always was.
+- Needs game-common 1.22.0 (grid_topology, hex_grid, hex_widget_base,
+  DailySeed.pick).
+
 ## [1.5.5] - 2026-11-24
 
 ### Changed

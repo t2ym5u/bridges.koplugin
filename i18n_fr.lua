@@ -13,4 +13,8 @@ return {
     ["Fixed the bridges between R%1C%2 and R%3C%4."] = { fr = "Ponts corrigés entre L%1C%2 et L%3C%4.", es = "Puentes corregidos entre F%1C%2 y F%3C%4.", de = "Brücken zwischen Z%1S%2 und Z%3S%4 korrigiert." },
     ["Bridges cannot cross."] = { fr = "Les ponts ne peuvent pas se croiser.", es = "Los puentes no pueden cruzarse.", de = "Brücken dürfen sich nicht kreuzen." },
     ["Built the bridge between R%1C%2 and R%3C%4."] = { fr = "Pont construit entre L%1C%2 et L%3C%4.", es = "Puente construido entre F%1C%2 y F%3C%4.", de = "Brücke zwischen Z%1S%2 und Z%3S%4 gebaut." },
+    ["Board"] = { fr = "Plateau", es = "Tablero", de = "Brett" },
+    ["Board: %1"] = { fr = "Plateau : %1", es = "Tablero: %1", de = "Brett: %1" },
+    ["Squares"] = { fr = "Carrés", es = "Cuadrados", de = "Quadrate" },
+    ["Hexagons"] = { fr = "Hexagones", es = "Hexágonos", de = "Sechsecke" },
 }

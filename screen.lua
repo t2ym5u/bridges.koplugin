@@ -48,6 +48,8 @@ Rules:
 • All islands must form one connected network.
 
 Tap an island to select it, then tap another island in the same row or column to toggle bridges between them (0→1→2→0).
+
+Hexagons (menu, Board): bridges run along the three directions of the grid, so an island can be joined to up to six others.
 ]])
 
 local GAME_RULES_FR = [[
@@ -63,6 +65,8 @@ Règles :
 • Toutes les îles doivent former un réseau connecté unique.
 
 Appuyez sur une île pour la sélectionner, puis sur une autre île de la même ligne ou colonne pour alterner les ponts entre elles (0→1→2→0).
+
+Hexagones (menu, Plateau) : les ponts suivent les trois directions de la grille, donc une île peut être reliée à six autres au plus.
 ]]
 
 local BridgesScreen = ScreenBase:extend{}
@@ -87,13 +91,21 @@ end
 
 function BridgesScreen:init()
     local state = self.plugin:loadState()
-    local n     = self.plugin:getSetting("grid_n", 7)
-    self.board  = BridgesBoard:new{ n = n }
+    self.board  = self:newBoard()
     if not self.board:load(state) then
         local diff = self.plugin:getSetting("difficulty", "easy")
         GenProgress.run(function(on_progress) self.board:generate(diff, on_progress) end)
     end
     ScreenBase.init(self)
+end
+
+-- An empty board of the size and grid chosen in the menu; in the Daily
+-- Challenge, the day's grid (the same for everyone; see dailyPick).
+function BridgesScreen:newBoard()
+    return BridgesBoard:new{
+        n    = self.plugin:getSetting("grid_n", 7),
+        grid = self:dailyPick({ "square", "hex" }) or self.plugin:getSetting("grid", "square"),
+    }
 end
 
 function BridgesScreen:serializeState()
@@ -108,6 +120,8 @@ function BridgesScreen:buildLayout()
             { text = _("New game"),            callback = function() self:onNewGame() end },
             self:makeDailyButtonConfig(),
             { text = self:getGridButtonText(), callback = function() self:openGridMenu() end },
+            { text = T(_("Board: %1"), self.board.grid == "hex" and _("Hexagons") or _("Squares")),
+              callback = function() self:openBoardMenu() end },
             { text = self:getDiffButtonText(), callback = function() self:openDifficultyMenu() end },
             self:makeRulesButtonConfig(GAME_RULES_EN, GAME_RULES_FR),
         }
@@ -128,11 +142,10 @@ function BridgesScreen:buildLayout()
     local frame_pad   = Size.padding.large
     local frame_extra = 2 * (frame_pad + Size.border.window)
     local budget_w, budget_h = self:getBoardBudget(title_bar, controls)
-    self.board_widget = BridgesBoardWidget:new{
-        board       = self.board,
+    self.board_widget = BridgesBoardWidget.forBoard(self.board, {
         max_size    = math.min(budget_w, budget_h) - frame_extra,
         onTapAction = function(r, c) self:onTapCell(r, c) end,
-    }
+    })
     local board_frame = FrameContainer:new{
         padding = frame_pad,
         margin  = 0,
@@ -220,8 +233,7 @@ end
 
 function BridgesScreen:onNewGame()
     local diff = self.plugin:getSetting("difficulty", "easy")
-    local n    = self.plugin:getSetting("grid_n", 7)
-    self.board = BridgesBoard:new{ n = n }
+    self.board = self:newBoard()
     GenProgress.run(function(on_progress) self.board:generate(diff, on_progress) end)
     self.plugin:saveState(self.board:serialize())
     self:buildLayout()
@@ -268,6 +280,21 @@ function BridgesScreen:openGridMenu()
         on_select = function(sz)
             if sz ~= self.board.n then
                 self.plugin:saveSetting("grid_n", sz)
+                self:onNewGame()
+            end
+        end,
+    }
+end
+
+function BridgesScreen:openBoardMenu()
+    MenuHelper.openPickerMenu{
+        title      = _("Board"),
+        items      = { { id = "square", text = _("Squares") }, { id = "hex", text = _("Hexagons") } },
+        current_id = self.board.grid,
+        parent     = self,
+        on_select  = function(id)
+            if id ~= self.board.grid then
+                self.plugin:saveSetting("grid", id)
                 self:onNewGame()
             end
         end,
