@@ -28,6 +28,7 @@ local T               = require("ffi/util").template
 local ScreenBase     = lrequire_common("screen_base")
 local MenuHelper     = lrequire_common("menu_helper")
 local GenProgress    = lrequire_common("gen_progress")
+local BoardZoom      = lrequire_common("board_zoom")
 local BridgesBoard   = lrequire("board")
 local BridgesBoardWidget = lrequire("board_widget")
 
@@ -142,9 +143,22 @@ function BridgesScreen:buildLayout()
     local frame_pad   = Size.padding.large
     local frame_extra = 2 * (frame_pad + Size.border.window)
     local budget_w, budget_h = self:getBoardBudget(title_bar, controls)
-    self.board_widget = BridgesBoardWidget.forBoard(self.board, {
-        max_size    = math.min(budget_w, budget_h) - frame_extra,
-        onTapAction = function(r, c) self:onTapCell(r, c) end,
+    local function makeWidget(scale)
+        return BridgesBoardWidget.forBoard(self.board, {
+            max_size    = math.floor((math.min(budget_w, budget_h) - frame_extra) * scale),
+            onTapAction = function(r, c) self:onTapCell(r, c) end,
+        })
+    end
+    local bw = makeWidget(1)
+    self.board_widget = bw
+    -- The larger grids in landscape have cells under 7 mm.
+    BoardZoom.attach(self, bw, {
+        cell   = bw.layout and 2 * bw.layout.hw or bw.cell,
+        build  = makeWidget,
+        -- Hexagons are placed by HexWidgetBase's cellCenter.
+        locate = not bw.layout and function(big, r, c)
+            return (c - 1) * big.cell, (r - 1) * big.cell, big.cell, big.cell
+        end or nil,
     })
     local board_frame = FrameContainer:new{
         padding = frame_pad,
@@ -193,7 +207,7 @@ function BridgesScreen:onTapCell(r, c)
         -- First tap: select this island
         board.selected = tapped_idx
         self.plugin:saveState(board:serialize())
-        self.board_widget:refresh()
+        self.board_widget:refresh(self)
         self:updateStatus()
         return
     end
@@ -202,7 +216,7 @@ function BridgesScreen:onTapCell(r, c)
         -- Deselect
         board.selected = nil
         self.plugin:saveState(board:serialize())
-        self.board_widget:refresh()
+        self.board_widget:refresh(self)
         self:updateStatus()
         return
     end
@@ -213,11 +227,11 @@ function BridgesScreen:onTapCell(r, c)
 
     local changed, why = board:tapBridge(sel, tapped_idx)
     if why == "cross" then
-        self.board_widget:refresh()
+        self.board_widget:refresh(self)
         self:updateStatus(_("Bridges cannot cross."))
     elseif changed then
         self.plugin:saveState(board:serialize())
-        self.board_widget:refresh()
+        self.board_widget:refresh(self)
         if board:checkWin() then
             self:updateStatus(_("Solved! All islands connected!"))
         else
@@ -226,7 +240,7 @@ function BridgesScreen:onTapCell(r, c)
     else
         -- Not a valid pair — just select the new island
         board.selected = tapped_idx
-        self.board_widget:refresh()
+        self.board_widget:refresh(self)
         self:updateStatus()
     end
 end
@@ -246,7 +260,7 @@ function BridgesScreen:onReset()
     end
     self.board.selected = nil
     self.plugin:saveState(self.board:serialize())
-    self.board_widget:refresh()
+    self.board_widget:refresh(self)
     self:updateStatus()
 end
 
@@ -264,7 +278,7 @@ function BridgesScreen:onCheck()
         end
         self:updateStatus(T(_("Islands satisfied: %1/%2"), ok, total))
     end
-    self.board_widget:refresh()
+    self.board_widget:refresh(self)
 end
 
 function BridgesScreen:openGridMenu()

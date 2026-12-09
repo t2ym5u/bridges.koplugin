@@ -93,9 +93,11 @@ function BridgesBoardWidget:onTap(_, ges)
     return true
 end
 
-function BridgesBoardWidget:refresh()
+-- `parent` is the screen: UIManager repaints top-level widgets only, so
+-- marking the board itself dirty would refresh the old pixels.
+function BridgesBoardWidget:refresh(parent)
     local rect = self.paint_rect
-    UIManager:setDirty(self, function()
+    UIManager:setDirty(parent or self, function()
         return "ui", Geom:new{ x=rect.x, y=rect.y, w=rect.w, h=rect.h }
     end)
 end
@@ -106,7 +108,10 @@ function BridgesBoardWidget:paintTo(bb, x, y)
 
     local n    = self.n
     local cell = self.cell
-    local lw   = self.line_w
+    -- Display setting: thick lines (game_display.lua, loaded by the screen).
+    local lineWidth = require("game_display").lineWidth
+    local lw   = lineWidth(self.line_w)
+    local dot  = lineWidth(1)
     local ir   = self.island_r
     local board = self.board
 
@@ -117,7 +122,7 @@ function BridgesBoardWidget:paintTo(bb, x, y)
     for r = 1, n do
         for c = 1, n do
             local cx, cy = self:cellCenter(r, c)
-            bb:paintRect(x + cx, y + cy, 1, 1, C_GRID)
+            bb:paintRect(x + cx, y + cy, dot, dot, C_GRID)
         end
     end
 
@@ -231,14 +236,14 @@ function BridgesHexWidget:onCellTap(r, c)
     if self.onTapAction then self.onTapAction(r, c) end
 end
 
-function BridgesHexWidget:refresh()
-    HexWidgetBase.refresh(self)
+function BridgesHexWidget:refresh(parent)
+    HexWidgetBase.refresh(self, parent)
 end
 
 function BridgesHexWidget:paintTo(bb, x, y)
     self:beginPaint(bb, x, y, C_BG)
     local board, n = self.board, self.board.n
-    local ir, lw = self.island_r, self.line_w
+    local ir, lw = self.island_r, self:lineWidth(self.line_w)
     local dot = math.max(1, math.floor(self.layout.s * 0.08))
     for r = 1, n do
         for c = 1, n do
